@@ -30,6 +30,7 @@ import { sanitizeTabs } from '../shared/session'
 import { DEFAULT_SETTINGS, patchSettings, sanitizeSettings } from '../shared/settings'
 import { childGroups, nestError, nestTarget, removalSet } from '../shared/groupTree'
 import { applyOrder } from '../shared/order'
+import { resolveGroupCwd } from '../shared/groupCwd'
 import { resolveShell } from './pty'
 import { isMainWorktree, readGit, readWorktrees, samePath } from './git'
 
@@ -40,6 +41,8 @@ interface PersistedGroup {
   path?: string
   /** Manual groups only: optional folder on disk where "New folder" creates folders. */
   folder?: string
+  /** Manual groups only: optional directory terminals opened on the group start in. Absent in older files. */
+  workingDir?: string
   /** Containing manual group; absent or null = top level. */
   parentId?: string | null
   order: number
@@ -145,6 +148,7 @@ export function migrate(raw: Record<string, unknown>): Persisted {
       name: String(g.name ?? 'Group'),
       path: typeof g.path === 'string' ? g.path : undefined,
       folder: g.kind !== 'parent' && typeof g.folder === 'string' && g.folder ? g.folder : undefined,
+      workingDir: g.kind !== 'parent' && typeof g.workingDir === 'string' && g.workingDir ? g.workingDir : undefined,
       parentId: typeof g.parentId === 'string' ? g.parentId : null,
       order: typeof g.order === 'number' ? g.order : i,
       collapsed: !!g.collapsed,
@@ -358,6 +362,8 @@ export function getState(): AppState {
       parentId: g.parentId ?? null,
       path: g.path ?? null,
       folder: g.kind === 'manual' ? g.folder ?? null : null,
+      workingDir: g.kind === 'manual' ? g.workingDir ?? null : null,
+      cwd: g.kind === 'manual' ? resolveGroupCwd(g, existsSync) : null,
       order: g.order,
       collapsed: g.collapsed,
       showHidden: g.showHidden,
@@ -423,6 +429,7 @@ export function getRoots(): string[] {
     ...data.folders.map((f) => f.path),
     ...data.groups.filter((g) => g.path).map((g) => g.path as string),
     ...data.groups.filter((g) => g.kind === 'manual' && g.folder).map((g) => g.folder as string),
+    ...data.groups.filter((g) => g.kind === 'manual' && g.workingDir).map((g) => g.workingDir as string),
     getHomeDir(),
     ...worktreeRoots
   ]
@@ -708,6 +715,20 @@ export function setGroupFolderData(d: Persisted, id: string, folder: string | nu
 
 export function setGroupFolder(id: string, folder: string | null): AppState {
   if (setGroupFolderData(data, String(id), typeof folder === 'string' && folder ? folder : null)) save()
+  return getState()
+}
+
+/** Sets or clears (null) the working directory of manual group `id`. Returns false when the group is missing or not manual. Pure on `d`. */
+export function setGroupWorkingDirData(d: Persisted, id: string, dir: string | null): boolean {
+  const g = d.groups.find((x) => x.id === id)
+  if (!g || g.kind !== 'manual') return false
+  if (dir) g.workingDir = resolve(dir)
+  else delete g.workingDir
+  return true
+}
+
+export function setGroupWorkingDir(id: string, dir: string | null): AppState {
+  if (setGroupWorkingDirData(data, String(id), typeof dir === 'string' && dir ? dir : null)) save()
   return getState()
 }
 

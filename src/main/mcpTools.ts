@@ -68,7 +68,7 @@ export function buildLocations(state: AppState): McpLoc[] {
     groupId: f.groupId,
     missing: f.missing
   }))
-  for (const g of state.groups) out.push({ id: g.id, name: g.name, path: g.path, kind: g.kind, groupId: null, missing: g.missing })
+  for (const g of state.groups) out.push({ id: g.id, name: g.name, path: g.kind === 'manual' ? g.cwd : g.path, kind: g.kind, groupId: null, missing: g.missing })
   for (const g of state.groups)
     for (const c of g.children) out.push({ id: c.id, name: c.name, path: c.path, kind: 'child', groupId: g.id, missing: false })
   // Linked git worktrees of saved folders and parent-group children; they belong to their repo row's group.

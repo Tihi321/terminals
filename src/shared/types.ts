@@ -156,6 +156,10 @@ export interface GroupView {
   path: string | null
   /** Manual groups only: optional folder on disk new folders are created in. Null for parent groups. */
   folder: string | null
+  /** Manual groups only: optional directory terminals opened on the group start in (wins over `folder`). Null for parent groups. */
+  workingDir: string | null
+  /** Manual groups only: the directory a terminal on the group starts in (workingDir, else folder; only paths that exist). Null when neither. */
+  cwd: string | null
   order: number
   collapsed: boolean
   showHidden: boolean
@@ -409,6 +413,8 @@ export interface TerminalsApi {
   nestItem(id: string, dir: -1 | 1): Promise<AppState>
   /** Sets (or clears with null) the optional folder on disk of a manual group. */
   setGroupFolder(id: string, folder: string | null): Promise<AppState>
+  /** Sets (or clears with null) the optional working directory of a manual group: where terminals opened on the group start. */
+  setGroupWorkingDir(id: string, dir: string | null): Promise<AppState>
   /**
    * Creates `name` (one level, never recursive) inside `parentDir`. When `groupId` is a manual group the new folder is
    * also saved in it. Fails on empty/invalid/existing names with a message to show inline.

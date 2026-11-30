@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os'
 import { join, relative as relativePath, resolve as resolvePath } from 'node:path'
 import type { IPty } from '@lydell/node-pty'
 import { resolveShell, spawnShell, spawnSteps, stepsShell } from './pty'
-import { childId, migrate, moveGroupData, moveItemData, nestItemData, removeGroupData, setGroupFolderData, type Persisted } from './store'
+import { childId, migrate, moveGroupData, moveItemData, nestItemData, removeGroupData, setGroupFolderData, setGroupWorkingDirData, type Persisted } from './store'
 import { copyIntoDir, createFolderIn, uniqueName } from './fsCopy'
+import { resolveGroupCwd } from '../shared/groupCwd'
 import { subtreeGroupIds } from '../shared/groupTree'
 import { readFileContent, writeTextFile } from './fsops'
 import { SCHEMA_VERSION, type AppState } from '../shared/types'
@@ -679,6 +680,46 @@ function checkWrite(): CheckResult {
   }
 }
 
+/** Check: group working directory (persist/clear/old files) and the cwd resolution order working dir -> group folder -> none. */
+function checkGroupWorkingDir(): CheckResult {
+  const fail = (m: string): CheckResult => ({ ok: false, msg: 'group working dir: ' + m })
+  const root = mkdtempSync(join(tmpdir(), 'terminals-smoke-gw-'))
+  try {
+    const d = migrate({
+      version: 4,
+      groups: [
+        { id: 'm', kind: 'manual', name: 'm', order: 0 },
+        { id: 'p', kind: 'parent', name: 'p', path: join(root, 'p'), order: 1 }
+      ]
+    })
+    if (d.groups.some((g) => g.workingDir !== undefined)) return fail('old state should load without a working dir')
+    const wd = join(root, 'work')
+    if (!setGroupWorkingDirData(d, 'm', wd)) return fail('set on manual group refused')
+    if (setGroupWorkingDirData(d, 'p', wd) || setGroupWorkingDirData(d, 'nope', wd)) return fail('parent / unknown group should refuse a working dir')
+    const again = migrate(JSON.parse(JSON.stringify(d)) as Record<string, unknown>)
+    if (again.groups.find((g) => g.id === 'm')?.workingDir !== wd) return fail('working dir did not survive a save/load round trip')
+    if (again.groups.find((g) => g.id === 'p')?.workingDir !== undefined) return fail('parent group kept a working dir')
+    if (!setGroupWorkingDirData(d, 'm', null) || d.groups.find((g) => g.id === 'm')?.workingDir !== undefined) return fail('clear did not remove the working dir')
+
+    const folder = join(root, 'folder')
+    mkdirSync(wd)
+    mkdirSync(folder)
+    const ex = existsSync
+    if (resolveGroupCwd({ workingDir: wd, folder }, ex) !== wd) return fail('working dir should win over the group folder')
+    if (resolveGroupCwd({ workingDir: null, folder }, ex) !== folder) return fail('unset working dir should fall back to the group folder')
+    if (resolveGroupCwd({ folder }, ex) !== folder) return fail('absent working dir should fall back to the group folder')
+    if (resolveGroupCwd({ workingDir: wd, folder: null }, ex) !== wd) return fail('working dir alone should be used')
+    if (resolveGroupCwd({ workingDir: join(root, 'gone'), folder }, ex) !== folder) return fail('missing working dir should fall back to the group folder')
+    if (resolveGroupCwd({ workingDir: join(root, 'gone'), folder: join(root, 'gone2') }, ex) !== null) return fail('nothing on disk should give no cwd')
+    if (resolveGroupCwd({ workingDir: null, folder: null }, ex) !== null) return fail('nothing set should give no cwd')
+    return { ok: true, msg: 'group working dir: set/clear/persist (manual only), cwd order working dir -> group folder -> none, missing paths fall back' }
+  } catch (err) {
+    return fail(String(err))
+  } finally {
+    rmSync(root, { recursive: true, force: true })
+  }
+}
+
 /** Check: group folder (set/clear/persist), folder creation errors, copy-into with the "name (2)" rule and the self-copy guard. */
 function checkGroupFolder(): CheckResult {
   const fail = (m: string): CheckResult => ({ ok: false, msg: 'group folder: ' + m })
@@ -919,6 +960,8 @@ function checkMcpLogic(dir: string): CheckResult {
     name,
     path,
     folder: null,
+    workingDir: null,
+    cwd: null,
     parentId: null,
     order: 0,
     collapsed: false,
@@ -1279,6 +1322,7 @@ export async function runSmoke(): Promise<void> {
     checkMigration(),
     checkGroupTree(),
     checkGroupFolder(),
+    checkGroupWorkingDir(),
     checkSettings(),
     checkPanes(),
     checkTabs(),

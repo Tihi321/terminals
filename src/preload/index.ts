@@ -26,6 +26,7 @@ const api: TerminalsApi = {
   setGroupCollapsed: (id, c) => inv('groups:collapsed', id, c),
   setShowHidden: (id, s) => inv('groups:showHidden', id, s),
   setGroupFolder: (id, folder) => inv('groups:setFolder', id, folder),
+  setGroupWorkingDir: (id, dir) => inv('groups:setWorkingDir', id, dir),
   createFolder: (parentDir, name, groupId) => inv('fs:createFolder', parentDir, name, groupId),
   copyIntoFolder: (paths, destDir) => inv('fs:copyInto', paths, destDir),
   setChildHidden: (id, path, h) => inv('groups:childHidden', id, path, h),

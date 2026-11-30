@@ -634,6 +634,9 @@ function registerIpc(): void {
   ipcMain.handle('groups:setFolder', (_e, id: string, folder: string | null) =>
     store.setGroupFolder(String(id), typeof folder === 'string' && folder ? folder : null)
   )
+  ipcMain.handle('groups:setWorkingDir', (_e, id: string, dir: string | null) =>
+    store.setGroupWorkingDir(String(id), typeof dir === 'string' && dir ? dir : null)
+  )
   ipcMain.handle('fs:createFolder', (_e, parentDir: string, name: string, groupId: string | null): Result<{ path: string; state: AppState }> => {
     if (!allowed(parentDir)) return { ok: false, error: 'That folder is not part of the workspace' }
     const r = createFolderIn(parentDir, String(name ?? ''))

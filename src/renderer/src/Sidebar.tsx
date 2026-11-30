@@ -122,6 +122,8 @@ interface Props {
   /** Opens the folder picker and stores the choice as the group's folder. Resolves to the chosen path or null. */
   onPickGroupFolder: (id: string) => Promise<string | null>
   onClearGroupFolder: (id: string) => void
+  onPickGroupWorkingDir: (id: string) => Promise<string | null>
+  onClearGroupWorkingDir: (id: string) => void
   /** Creates `name` in `parentDir` (and saves it in manual group `groupId`). Resolves to an error message, or null on success. */
   onCreateFolder: (parentDir: string, name: string, groupId: string | null) => Promise<string | null>
   /** Copies dropped OS files/folders into a folder on disk. */
@@ -551,6 +553,12 @@ export function Sidebar(p: Props): JSX.Element {
             { label: 'Clear group folder', icon: <FolderX size={14} />, onClick: () => p.onClearGroupFolder(g.id) }
           ]
         : [{ label: 'Set group folder…', icon: <FolderInput size={14} />, onClick: () => void p.onPickGroupFolder(g.id) }]
+      const workingDirItems: MenuItem[] = g.workingDir
+        ? [
+            { label: 'Change working directory…', icon: <FolderInput size={14} />, onClick: () => void p.onPickGroupWorkingDir(g.id) },
+            { label: 'Clear working directory', icon: <FolderX size={14} />, onClick: () => p.onClearGroupWorkingDir(g.id) }
+          ]
+        : [{ label: 'Set working directory…', icon: <FolderInput size={14} />, onClick: () => void p.onPickGroupWorkingDir(g.id) }]
       const newSub: MenuItem = {
         label: 'New subgroup',
         icon: <FolderPlus size={14} />,
@@ -559,7 +567,7 @@ export function Sidebar(p: Props): JSX.Element {
           setCreating({ parentId: g.id, name: '' })
         }
       }
-      return [sideItem(g.id, false), { separator: true }, pinItem(g.id), rename, newSub, newFolderItem, ...folderItems, ...moveItems, { separator: true }, remove]
+      return [sideItem(g.id, false), { separator: true }, pinItem(g.id), rename, newSub, newFolderItem, ...folderItems, ...workingDirItems, ...moveItems, { separator: true }, remove]
     }
     const path = g.path as string
     return [
@@ -908,7 +916,7 @@ export function Sidebar(p: Props): JSX.Element {
             subtitle={g.missing ? 'Folder not found' : g.kind === 'parent' ? g.branch ?? g.path : folderLabel ? `${manualSubtitle} · ${folderLabel}` : manualSubtitle}
             subKind={g.missing ? 'missing' : g.kind === 'parent' ? (g.branch ? 'branch' : 'path') : 'text'}
             group
-            title={g.path ? (g.missing ? `${g.path}\n(folder not found on disk)` : g.path) : g.folder ? `${g.name}\nGroup folder: ${g.folder}` : g.name}
+            title={g.path ? (g.missing ? `${g.path}\n(folder not found on disk)` : g.path) : [g.name, g.folder ? `Group folder: ${g.folder}` : '', g.workingDir ? `Working directory: ${g.workingDir}` : ''].filter(Boolean).join('\n')}
             selected={g.id === state.selectedId}
             locId={g.id}
             missing={g.missing}

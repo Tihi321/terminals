@@ -32,7 +32,8 @@ export function buildLocs(state: AppState): Map<string, Loc> {
     m.set(g.id, {
       id: g.id,
       name: g.name,
-      path: g.path,
+      // A manual group has no path of its own, but terminals opened on it start in its working directory / group folder.
+      path: g.kind === 'manual' ? g.cwd : g.path,
       missing: g.missing,
       kind: g.kind,
       groupId: null,

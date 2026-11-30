@@ -1341,6 +1341,12 @@ export function App(): JSX.Element {
               return dir
             }}
             onClearGroupFolder={async (id) => setState(await window.api.setGroupFolder(id, null))}
+            onPickGroupWorkingDir={async (id) => {
+              const dir = await window.api.pickFolder()
+              if (dir) setState(await window.api.setGroupWorkingDir(id, dir))
+              return dir
+            }}
+            onClearGroupWorkingDir={async (id) => setState(await window.api.setGroupWorkingDir(id, null))}
             onCreateFolder={async (dir, name, gid) => {
               const r = await window.api.createFolder(dir, name, gid)
               if (!r.ok) return r.error
