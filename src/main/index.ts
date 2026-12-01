@@ -560,6 +560,9 @@ function registerIpc(): void {
   ipcMain.handle('git:unstage', (_e, f: string, paths: string[] | null) =>
     allowed(f) ? gitcli.gitUnstage(f, paths === null ? null : Array.isArray(paths) ? paths : []) : notAllowed
   )
+  ipcMain.handle('git:discard', (_e, f: string, paths: string[]) =>
+    allowed(f) ? gitcli.gitDiscard(f, Array.isArray(paths) ? paths : []) : notAllowed
+  )
   ipcMain.handle('git:commit', (_e, f: string, msg: string, tracked: boolean) =>
     allowed(f) ? gitcli.gitCommit(f, msg, !!tracked) : notAllowed
   )

@@ -29,7 +29,7 @@ import { planRestore, restorePaths, sanitizeTabs, toPersistedTabs, type RestoreC
 import { checkElevatedRequest, elevatedCommand, gsudoCandidates, parseSudoMode, resolveElevator } from './elevation'
 import { elevationFailed } from '../shared/elevation'
 import type { PersistedTab } from '../shared/types'
-import { gitBaseChanges, gitCommit, gitCommitFiles, gitDiff, gitLog, gitStage, gitStatus, gitUnstage, parseWorktreePorcelain } from './gitcli'
+import { gitBaseChanges, gitCommit, gitCommitFiles, gitDiff, gitDiscard, gitLog, gitStage, gitStatus, gitUnstage, parseWorktreePorcelain } from './gitcli'
 import { readWorktrees } from './git'
 import { addWorktree, removeWorktree, resolveBase } from './worktree'
 
@@ -544,9 +544,34 @@ async function checkGit(): Promise<CheckResult> {
     if (!log.ok || log.commits.length !== 2 || log.commits[0].subject !== 'tracked change') return fail('log ' + JSON.stringify(log).slice(0, 200))
     const files = await gitCommitFiles(repo, log.commits[0].hash)
     if (!files.ok || files.files.length !== 1 || files.files[0].added !== 2) return fail('commit files ' + JSON.stringify(files))
+    writeFileSync(join(repo, 'a.txt'), 'changed\n')
+    writeFileSync(join(repo, 'sp ace.txt'), 'staged mod\n')
+    git('add', 'sp ace.txt')
+    writeFileSync(join(repo, 'untracked.txt'), 'u\n')
+    writeFileSync(join(repo, 'staged-new.txt'), 's\n')
+    git('add', 'staged-new.txt')
+    const dc = await gitDiscard(repo, ['a.txt', 'sp ace.txt', 'untracked.txt', 'staged-new.txt'])
+    if (!dc.ok) return fail('discard ' + dc.error)
+    if (readFileSync(join(repo, 'a.txt'), 'utf8').replace(/\r\n/g, '\n') !== 'one\nTWO\nthree\nfour\n') return fail('discard did not restore a.txt')
+    if (readFileSync(join(repo, 'sp ace.txt'), 'utf8').replace(/\r\n/g, '\n') !== 'x\n') return fail('discard did not restore staged sp ace.txt')
+    if (existsSync(join(repo, 'untracked.txt')) || existsSync(join(repo, 'staged-new.txt'))) return fail('discard left untracked/staged-new files')
+    const ds = await gitStatus(repo)
+    if (!ds.ok || ds.status.files.length !== 1 || ds.status.files[0].path !== 'new file.txt') return fail('status after discard ' + JSON.stringify(ds).slice(0, 300))
+    if ((await gitDiscard(repo, ['../outside.txt'])).ok) return fail('discard outside repo should fail')
+    // A staged rename: the UI sends both the new path and origPath.
+    git('mv', 'sp ace.txt', 'renamed.txt')
+    const rn = await gitStatus(repo)
+    const rf = rn.ok ? rn.status.files.find((f) => f.path === 'renamed.txt') : undefined
+    if (!rf || rf.origPath !== 'sp ace.txt') return fail('rename status ' + JSON.stringify(rf))
+    const rd = await gitDiscard(repo, [rf.path, rf.origPath])
+    if (!rd.ok) return fail('discard rename ' + rd.error)
+    if (!existsSync(join(repo, 'sp ace.txt')) || existsSync(join(repo, 'renamed.txt'))) return fail('discard rename left wrong files')
+    if (readFileSync(join(repo, 'sp ace.txt'), 'utf8').replace(/\r\n/g, '\n') !== 'x\n') return fail('discard rename content')
+    const rs2 = await gitStatus(repo)
+    if (!rs2.ok || rs2.status.files.length !== 1 || rs2.status.files[0].path !== 'new file.txt') return fail('status after rename discard ' + JSON.stringify(rs2).slice(0, 300))
     const empty = await gitCommit(repo, 'nothing', false)
     if (empty.ok) return fail('empty commit should fail')
-    return { ok: true, msg: 'git: status counts, untracked diff, stage/unstage, commit tracked, log and commit files work' }
+    return { ok: true, msg: 'git: status counts, untracked diff, stage/unstage, discard (tracked, untracked, staged-new, rename), commit tracked, log and commit files work' }
   } catch (err) {
     return { ok: false, msg: 'git: ' + String(err) }
   } finally {

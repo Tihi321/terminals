@@ -471,6 +471,8 @@ export interface TerminalsApi {
   /** paths = null stages everything (`git add -A`). Include a rename's origPath to stage both halves. */
   gitStage(folder: string, paths: string[] | null): Promise<GitResult>
   gitUnstage(folder: string, paths: string[] | null): Promise<GitResult>
+  /** Discards local changes: tracked files are restored from HEAD, untracked and staged-new files are deleted. */
+  gitDiscard(folder: string, paths: string[]): Promise<GitResult>
   /** stageTracked runs `git add -u` first ("Commit Tracked"). */
   gitCommit(folder: string, message: string, stageTracked: boolean): Promise<GitResult>
   gitLog(folder: string): Promise<GitResult<{ commits: GitCommit[] }>>

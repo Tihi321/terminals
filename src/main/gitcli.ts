@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
-import { closeSync, openSync, readSync, statSync, readFileSync, existsSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { closeSync, openSync, readSync, statSync, readFileSync, existsSync, lstatSync, rmSync } from 'node:fs'
+import { resolve, sep } from 'node:path'
 import type {
   GitCommit,
   GitDiffRequest,
@@ -432,6 +432,58 @@ export async function gitUnstage(folder: string, paths: string[] | null): Promis
   const args = head.code === 0 ? ['restore', '--staged', '--', ...spec] : ['reset', '-q', '--', ...spec]
   const r = await run(rr.root, args)
   return r.code === 0 ? { ok: true } : { ok: false, error: failText(r) }
+}
+
+/**
+ * Throws away local changes so the files match HEAD again: tracked files are restored (index and worktree),
+ * files that are not in HEAD (staged-new or untracked) are removed from the index and deleted.
+ */
+export async function gitDiscard(folder: string, paths: string[]): Promise<GitResult> {
+  const rr = await changePaths(folder, paths, 'Discard')
+  if (!rr.ok) return rr
+  const root = rr.root
+  const uniq = [...new Set(paths)]
+  const abs = new Map<string, string>()
+  for (const p of uniq) {
+    const a = resolve(root, p)
+    if (a === root || !a.startsWith(root.endsWith(sep) ? root : root + sep)) return { ok: false, error: `Discard: path outside the repository: ${p}` }
+    abs.set(p, a)
+  }
+  const lit = ['--literal-pathspecs']
+  const head = await run(root, ['rev-parse', '--verify', '-q', 'HEAD'])
+  const inHead = new Set<string>()
+  if (head.code === 0) {
+    const t = await run(root, [...lit, 'ls-tree', '-r', '--name-only', '-z', 'HEAD', '--', ...uniq])
+    if (t.code !== 0) return { ok: false, error: failText(t) }
+    for (const p of t.stdout.split('\0')) if (p) inHead.add(p)
+  }
+  const tracked = uniq.filter((p) => inHead.has(p))
+  const others = uniq.filter((p) => !inHead.has(p))
+  if (tracked.length > 0) {
+    const r = await run(root, [...lit, 'restore', '--source=HEAD', '--staged', '--worktree', '--', ...tracked])
+    if (r.code !== 0) return { ok: false, error: failText(r) }
+  }
+  if (others.length > 0) {
+    const ls = await run(root, [...lit, 'ls-files', '-z', '--', ...others])
+    if (ls.code !== 0) return { ok: false, error: failText(ls) }
+    const indexed = ls.stdout.split('\0').filter(Boolean)
+    if (indexed.length > 0) {
+      const r = await run(root, [...lit, 'rm', '-q', '-f', '--cached', '--', ...indexed])
+      if (r.code !== 0) return { ok: false, error: failText(r) }
+    }
+    for (const p of others) {
+      const a = abs.get(p) as string
+      try {
+        const st = lstatSync(a, { throwIfNoEntry: false })
+        if (!st) continue
+        if (st.isDirectory()) return { ok: false, error: `Discard: ${p} is a directory` }
+        rmSync(a, { force: true })
+      } catch (err) {
+        return { ok: false, error: `Discard: could not delete ${p}: ${err instanceof Error ? err.message : String(err)}` }
+      }
+    }
+  }
+  return { ok: true }
 }
 
 export async function gitCommit(folder: string, message: string, stageTracked: boolean): Promise<GitResult> {

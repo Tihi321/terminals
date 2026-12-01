@@ -73,6 +73,7 @@ const api: TerminalsApi = {
   gitDiff: (f, req) => inv('git:diff', f, req),
   gitStage: (f, paths) => inv('git:stage', f, paths),
   gitUnstage: (f, paths) => inv('git:unstage', f, paths),
+  gitDiscard: (f, paths) => inv('git:discard', f, paths),
   gitCommit: (f, msg, tracked) => inv('git:commit', f, msg, tracked),
   gitLog: (f) => inv('git:log', f),
   gitCommitFiles: (f, hash) => inv('git:commitFiles', f, hash),

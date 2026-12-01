@@ -13,7 +13,9 @@ import {
   GitBranch,
   GitCompare,
   Minus,
-  RefreshCw
+  RefreshCw,
+  Undo2,
+  X
 } from 'lucide-react'
 import type { GitBaseChanges, GitBaseFile, GitBranch as GitBranchInfo, GitCommit, GitDiffRequest, GitFile, GitNumstat, GitStatus } from '../../shared/types'
 import { BranchPicker } from './BranchPicker'
@@ -108,6 +110,9 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
   const [syncing, setSyncing] = useState<'fetch' | 'pull' | 'push' | 'publish' | 'switch' | null>(null)
   const [picker, setPicker] = useState(false)
   const [menu, setMenu] = useState<{ x: number; y: number; items: MenuItem[] } | null>(null)
+  const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [discardAsk, setDiscardAsk] = useState<GitFile[] | null>(null)
+  const anchor = useRef<string | null>(null)
   const [commits, setCommits] = useState<GitCommit[] | null>(null)
   const [openHash, setOpenHash] = useState<string | null>(null)
   const [commitFiles, setCommitFiles] = useState<Record<string, GitNumstat[] | string>>({})
@@ -276,6 +281,38 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
     }
   }, [status])
 
+  const rowKey = (section: Section, f: GitFile): string => `${section}:${f.path}`
+  const visibleRows = useMemo(
+    () => (['staged', 'tracked', 'untracked'] as Section[]).flatMap((s) => groups[s].map((f) => ({ key: `${s}:${f.path}`, file: f }))),
+    [groups]
+  )
+
+  // Drop selected rows that no longer exist; forget the selection when the folder changes.
+  useEffect(() => {
+    setSelected((cur) => {
+      if (cur.size === 0) return cur
+      const live = new Set(visibleRows.map((r) => r.key))
+      const next = new Set([...cur].filter((k) => live.has(k)))
+      return next.size === cur.size ? cur : next
+    })
+  }, [visibleRows])
+  useEffect(() => {
+    setSelected(new Set())
+    setDiscardAsk(null)
+    anchor.current = null
+  }, [root])
+  useEffect(() => {
+    if (selected.size === 0) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape' && !discardAsk) {
+        setSelected(new Set())
+        anchor.current = null
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selected, discardAsk])
+
   const changeCount = status?.files.length ?? 0
   const totals = useMemo(() => {
     let a = 0
@@ -307,6 +344,13 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
     act(() => window.api.gitStage(root as string, files ? files.flatMap(pathsOf) : null))
   const unstage = (files: GitFile[] | null): Promise<void> =>
     act(() => window.api.gitUnstage(root as string, files ? files.flatMap(pathsOf) : null))
+
+  const discard = (files: GitFile[]): Promise<void> => {
+    setDiscardAsk(null)
+    setSelected(new Set())
+    anchor.current = null
+    return act(() => window.api.gitDiscard(root as string, [...new Set(files.flatMap(pathsOf))]))
+  }
 
   const closePicker = useCallback(() => setPicker(false), [])
 
@@ -381,6 +425,15 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
     e.stopPropagation()
     const abs = status ? absPath(status.root, f.path) : null
     const spec = specFor(f, section)
+    const key = rowKey(section, f)
+    let targets: GitFile[]
+    if (selected.has(key)) targets = visibleRows.filter((r) => selected.has(r.key)).map((r) => r.file)
+    else {
+      targets = [f]
+      setSelected(new Set([key]))
+      anchor.current = key
+    }
+    const uniqTargets = [...new Map(targets.map((t) => [t.path, t])).values()]
     setMenu({
       x: e.clientX,
       y: e.clientY,
@@ -390,7 +443,15 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
         { label: 'Open in editor', icon: <ExternalLink size={14} />, disabled: !abs, onClick: () => abs && void window.api.openInEditor(abs) },
         { label: 'Reveal in Explorer', icon: <FolderSearch size={14} />, disabled: !abs, onClick: () => abs && void window.api.revealInExplorer(abs) },
         { label: 'Copy path', icon: <Copy size={14} />, disabled: !abs, onClick: () => abs && void window.api.clipboardWrite(abs) },
-        { label: 'Copy relative path', icon: <Copy size={14} />, onClick: () => void window.api.clipboardWrite(f.path) }
+        { label: 'Copy relative path', icon: <Copy size={14} />, onClick: () => void window.api.clipboardWrite(f.path) },
+        { separator: true },
+        {
+          label: uniqTargets.length > 1 ? `Discard ${uniqTargets.length} files` : 'Discard changes',
+          icon: <Undo2 size={14} />,
+          danger: true,
+          disabled: busy,
+          onClick: () => setDiscardAsk(uniqTargets)
+        }
       ]
     })
   }
@@ -436,12 +497,38 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
     const added = section === 'staged' ? f.stagedAdded : f.unstagedAdded
     const deleted = section === 'staged' ? f.stagedDeleted : f.unstagedDeleted
     const abs = status ? absPath(status.root, f.path) : null
+    const key = rowKey(section, f)
+    const onRowClick = (e: React.MouseEvent): void => {
+      e.stopPropagation()
+      if (e.shiftKey && anchor.current) {
+        const a = visibleRows.findIndex((r) => r.key === anchor.current)
+        const b = visibleRows.findIndex((r) => r.key === key)
+        if (a >= 0 && b >= 0) {
+          const [lo, hi] = a < b ? [a, b] : [b, a]
+          setSelected(new Set(visibleRows.slice(lo, hi + 1).map((r) => r.key)))
+          return
+        }
+      }
+      if (e.ctrlKey || e.metaKey || e.shiftKey) {
+        setSelected((cur) => {
+          const next = new Set(cur)
+          if (next.has(key)) next.delete(key)
+          else next.add(key)
+          return next
+        })
+        anchor.current = key
+        return
+      }
+      setSelected(new Set())
+      anchor.current = key
+      onOpenDiff(root, specFor(f, section), false)
+    }
     return (
       <div
-        key={`${section}:${f.path}`}
-        className="git-row"
+        key={key}
+        className={`git-row${selected.has(key) ? ' selected' : ''}`}
         title={f.origPath ? `${f.origPath} → ${f.path}` : f.path}
-        onClick={() => onOpenDiff(root, specFor(f, section), false)}
+        onClick={onRowClick}
         onDoubleClick={() => onOpenDiff(root, specFor(f, section), true)}
         onContextMenu={(e) => rowMenu(e, f, section)}
       >
@@ -457,6 +544,18 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
         )}
         <span className="git-fill" />
         <Stat added={added} deleted={deleted} />
+        <button
+          className="git-open"
+          title="Discard changes"
+          disabled={busy}
+          onClick={(e) => {
+            e.stopPropagation()
+            setDiscardAsk([f])
+          }}
+          onDoubleClick={(e) => e.stopPropagation()}
+        >
+          <Undo2 size={12} />
+        </button>
         <button
           className="git-open"
           title="Open in editor"
@@ -708,7 +807,15 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
               </>
             )}
           </div>
-          <div className="git-scroll">
+          <div
+            className="git-scroll"
+            onClick={(e) => {
+              if (e.target === e.currentTarget) {
+                setSelected(new Set())
+                anchor.current = null
+              }
+            }}
+          >
             {changeCount === 0 ? (
               <div className="panel-empty">
                 <span className="empty-glyph">
@@ -870,6 +977,46 @@ export function GitPanel({ root, rootMissing, onOpenDiff }: Props): JSX.Element 
               )
             })
           )}
+        </div>
+      )}
+      {discardAsk && (
+        <div className="modal-backdrop" onMouseDown={() => setDiscardAsk(null)}>
+          <div
+            className="modal wt-modal"
+            onMouseDown={(e) => e.stopPropagation()}
+            onKeyDown={(e) => e.key === 'Escape' && setDiscardAsk(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="git-discard-title"
+          >
+            <div className="modal-head">
+              <h3 id="git-discard-title">{discardAsk.length > 1 ? `Discard ${discardAsk.length} files?` : 'Discard changes?'}</h3>
+              <button className="icon-btn" title="Close" onClick={() => setDiscardAsk(null)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="modal-body">
+              <div className="wt-warn">
+                {discardAsk.length > 1 ? (
+                  <>Local changes to {discardAsk.length} files will be lost and the files reset to HEAD.</>
+                ) : (
+                  <>
+                    Local changes to <code>{discardAsk[0].path}</code> will be lost and the file reset to HEAD.
+                  </>
+                )}{' '}
+                Untracked and newly added files will be deleted. This cannot be undone.
+              </div>
+            </div>
+            <div className="modal-foot">
+              <span className="hint" />
+              <button className="btn" onClick={() => setDiscardAsk(null)}>
+                Cancel
+              </button>
+              <button className="btn danger" autoFocus onClick={() => void discard(discardAsk)}>
+                {discardAsk.length > 1 ? `Discard ${discardAsk.length} files` : 'Discard'}
+              </button>
+            </div>
+          </div>
         </div>
       )}
       {menu && <ContextMenu x={menu.x} y={menu.y} items={menu.items} onClose={() => setMenu(null)} />}
