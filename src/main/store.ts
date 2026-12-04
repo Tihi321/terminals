@@ -67,7 +67,7 @@ export interface Persisted {
   repoBases: Record<string, string>
 }
 
-const DEFAULT_UI: UiState = { sidebarWidth: 260, panelWidth: 340, sidebarCollapsed: false, panes: null, panelOpen: false, panelTab: 'files', tabs: [], groupBy: 'none', idleCollapsed: false, idleOpen: [] }
+const DEFAULT_UI: UiState = { sidebarWidth: 260, panelWidth: 340, sidebarCollapsed: false, panes: null, panelOpen: false, panelTab: 'files', tabs: [], groupBy: 'none', idleCollapsed: false, idleOpen: [], worktreesCollapsed: [] }
 
 function emptyData(): Persisted {
   return {
@@ -177,7 +177,8 @@ export function migrate(raw: Record<string, unknown>): Persisted {
     // Sidebar "Group by" prefs (absent in older files = defaults)
     groupBy: u.groupBy === 'activity' ? 'activity' : 'none',
     idleCollapsed: !!u.idleCollapsed,
-    idleOpen: (Array.isArray(u.idleOpen) ? u.idleOpen : []).filter((x, i, a): x is string => typeof x === 'string' && a.indexOf(x) === i)
+    idleOpen: (Array.isArray(u.idleOpen) ? u.idleOpen : []).filter((x, i, a): x is string => typeof x === 'string' && a.indexOf(x) === i),
+    worktreesCollapsed: (Array.isArray(u.worktreesCollapsed) ? u.worktreesCollapsed : []).filter((x, i, a): x is string => typeof x === 'string' && a.indexOf(x) === i)
   }
   // Pins (added without a schema bump: absent = none). Keep only existing folder/group ids, once each.
   const pinnable = new Set([...d.folders.map((f) => f.id), ...d.groups.map((g) => g.id)])
@@ -883,6 +884,7 @@ export function setUi(patch: Partial<UiState>): AppState {
   if (patch.groupBy === 'none' || patch.groupBy === 'activity') u.groupBy = patch.groupBy
   if (patch.idleCollapsed !== undefined) u.idleCollapsed = !!patch.idleCollapsed
   if (Array.isArray(patch.idleOpen)) u.idleOpen = patch.idleOpen.filter((x, i, a): x is string => typeof x === 'string' && a.indexOf(x) === i)
+  if (Array.isArray(patch.worktreesCollapsed)) u.worktreesCollapsed = patch.worktreesCollapsed.filter((x, i, a): x is string => typeof x === 'string' && a.indexOf(x) === i)
   if (patch.panelOpen !== undefined) u.panelOpen = !!patch.panelOpen
   if (patch.panelTab === 'files' || patch.panelTab === 'commands' || patch.panelTab === 'git') u.panelTab = patch.panelTab
   save()

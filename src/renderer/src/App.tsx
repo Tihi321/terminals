@@ -1305,6 +1305,8 @@ export function App(): JSX.Element {
             onSetGroupBy={async (m) => setState(await window.api.setUi({ groupBy: m }))}
             onSetIdleCollapsed={async (c) => setState(await window.api.setUi({ idleCollapsed: c }))}
             onSetIdleOpen={async (ids) => setState(await window.api.setUi({ idleOpen: ids }))}
+            worktreesCollapsed={ui.worktreesCollapsed}
+            onSetWorktreesCollapsed={async (ids) => setState(await window.api.setUi({ worktreesCollapsed: ids }))}
             onCloseFinished={closeFinishedOf}
             onSelect={(id) => void select(id)}
             onNestMove={(id, op, dir) =>

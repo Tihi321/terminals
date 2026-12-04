@@ -97,6 +97,8 @@ export interface UiState {
   idleCollapsed: boolean
   /** Activity mode: ids of groups whose "Idle (N)" sub-row is expanded (collapsed by default). */
   idleOpen: string[]
+  /** Ids of repo rows (folders / group children) whose worktree rows are hidden (expanded by default). */
+  worktreesCollapsed: string[]
 }
 
 export interface Folder {

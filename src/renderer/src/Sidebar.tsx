@@ -99,6 +99,9 @@ interface Props {
   onSetGroupBy: (mode: 'none' | 'activity') => void
   onSetIdleCollapsed: (collapsed: boolean) => void
   onSetIdleOpen: (ids: string[]) => void
+  /** Repo rows whose worktree rows are hidden. */
+  worktreesCollapsed: string[]
+  onSetWorktreesCollapsed: (ids: string[]) => void
   /** Close the finished tabs (command done, shell exited) of these locations. */
   onCloseFinished: (locIds: string[]) => void
   onSelect: (id: string) => void
@@ -421,9 +424,33 @@ export function Sidebar(p: Props): JSX.Element {
         <GitBranchPlus size={14} />
       </button>
     ) : null
+  /** Worktree rows are hidden when the repo row is collapsed, unless the selection sits in one of them (forced open, not persisted). */
+  const wtCollapsed = (repoId: string, list: WorktreeView[]): boolean =>
+    list.length > 0 && p.worktreesCollapsed.includes(repoId) && !list.some((w) => w.id === state.selectedId)
+  const toggleWorktrees = (repoId: string): void =>
+    // Toggle against the persisted flag, not the forced-open view, so the chevron always works.
+    p.onSetWorktreesCollapsed(p.worktreesCollapsed.includes(repoId) ? p.worktreesCollapsed.filter((x) => x !== repoId) : [...p.worktreesCollapsed, repoId])
+  /** Chevron for a repo row with worktrees (nothing otherwise, so rows without worktrees keep their alignment). */
+  const worktreeChevron = (repoId: string, list: WorktreeView[]): JSX.Element | undefined => {
+    if (list.length === 0) return undefined
+    const hidden = wtCollapsed(repoId, list)
+    return (
+      <button
+        className="icon-btn chevron"
+        title={hidden ? 'Show worktrees' : 'Hide worktrees'}
+        onClick={(e) => {
+          e.stopPropagation()
+          toggleWorktrees(repoId)
+        }}
+        onDoubleClick={(e) => e.stopPropagation()}
+      >
+        {hidden ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+      </button>
+    )
+  }
   /** Worktree rows under a repo row (folder or child). */
   const worktreeRows = (repoId: string, repoPath: string, list: WorktreeView[], indent: number): JSX.Element | null =>
-    list.length === 0 ? null : (
+    list.length === 0 || wtCollapsed(repoId, list) ? null : (
       <WorktreeRows
         worktrees={list}
         indent={indent}
@@ -682,6 +709,7 @@ export function Sidebar(p: Props): JSX.Element {
       onDraft={setDraft}
       onCommit={commitRename}
       onCancel={() => setEditing(null)}
+      chevron={worktreeChevron(f.id, f.worktrees)}
       onClick={() => p.onSelect(f.id)}
       onContext={(e) => openMenu(e, folderMenu(f))}
       onDoubleClick={() => startRename('folder', f.id, f.name)}
@@ -1071,6 +1099,7 @@ export function Sidebar(p: Props): JSX.Element {
       onCloseFinished={() => p.onCloseFinished([c.id])}
       copyActive={dragOver === 'copy:' + c.id}
       drag={{ onDragStart: () => undefined, onDragEnd: () => setDragOver(null), ...copyTargetDrag(c.id, c.path, c.name) }}
+      chevron={worktreeChevron(c.id, c.worktrees)}
       onClick={() => p.onSelect(c.id)}
       onContext={(e) => openMenu(e, childMenu(g, c))}
       actions={
